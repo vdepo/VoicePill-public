@@ -21,6 +21,7 @@ internal sealed class TrayController : IDisposable
 
     private readonly Application app;
     private readonly string modelSetting;
+    private readonly string microphoneSetting;
     private readonly HttpClient http = new() { Timeout = TimeSpan.FromMinutes(10) };
     private readonly CancellationTokenSource lifetime = new();
     private readonly DictationSession session = new();
@@ -31,9 +32,11 @@ internal sealed class TrayController : IDisposable
     private readonly Forms.ToolStripMenuItem notice = new() { Enabled = false, Visible = false };
     private readonly Forms.ToolStripMenuItem baseModel = new("Whisper Base");
     private readonly Forms.ToolStripMenuItem turboModel = new("Whisper Large v3 Turbo");
+    private readonly Forms.ToolStripMenuItem microphoneMenu = new("Микрофон");
     private readonly Forms.NotifyIcon tray;
 
     private WhisperModel preferredModel;
+    private string? preferredMicrophoneId;
     private string? modelPath;
     private HwndSource? hotkeyWindow;
     private MicrophoneCapture? capture;
@@ -46,12 +49,16 @@ internal sealed class TrayController : IDisposable
         this.app = app;
         models = new ModelStore(http, Path.Combine(dataDirectory, "Models"));
         modelSetting = Path.Combine(dataDirectory, "model.txt");
+        microphoneSetting = Path.Combine(dataDirectory, "microphone.txt");
         preferredModel = ReadModelPreference();
+        preferredMicrophoneId = ReadMicrophonePreference();
 
         var modelMenu = new Forms.ToolStripMenuItem("Модель");
         modelMenu.DropDownItems.AddRange([baseModel, turboModel]);
         baseModel.Click += (_, _) => SelectModel(WhisperModels.Base);
         turboModel.Click += (_, _) => SelectModel(WhisperModels.Turbo);
+        microphoneMenu.DropDownOpening += (_, _) => PopulateMicrophoneMenu();
+        PopulateMicrophoneMenu();
         var exit = new Forms.ToolStripMenuItem("Выйти");
         exit.Click += (_, _) => Exit();
         menu.Items.AddRange([
@@ -59,6 +66,7 @@ internal sealed class TrayController : IDisposable
             notice,
             new Forms.ToolStripMenuItem(Shortcut) { Enabled = false },
             new Forms.ToolStripSeparator(),
+            microphoneMenu,
             modelMenu,
             exit
         ]);
@@ -165,7 +173,7 @@ internal sealed class TrayController : IDisposable
         notice.Visible = false;
         try
         {
-            using var microphone = new MicrophoneCapture();
+            using var microphone = new MicrophoneCapture(preferredMicrophoneId);
             capture = microphone;
             microphone.Start();
             UpdateMenu("Запись");
@@ -182,9 +190,9 @@ internal sealed class TrayController : IDisposable
             UpdateMenu("Распознавание");
             pill.Display("Распознавание");
             var samples = await Task.Run(microphone.ReadSamples, lifetime.Token);
-            if (samples.Length < 4800 || !samples.Any(sample => Math.Abs(sample) > 0.003f))
+            if (samples.Length < 4800 || !samples.Any(sample => Math.Abs(sample) > 0.001f))
             {
-                Notify("Микрофон не записал речь. Проверь устройство ввода.");
+                Notify($"Микрофон «{microphone.DeviceName}» не записал речь. Выбери другой в меню «Микрофон» или проверь права Windows.");
                 return;
             }
 
@@ -209,6 +217,96 @@ internal sealed class TrayController : IDisposable
             capture = null;
             pill.Hide();
             ResetStatus();
+        }
+    }
+
+    private void PopulateMicrophoneMenu()
+    {
+        microphoneMenu.DropDownItems.Clear();
+
+        var systemDefault = new Forms.ToolStripMenuItem("По умолчанию (Windows)")
+        {
+            Checked = preferredMicrophoneId is null
+        };
+        systemDefault.Click += (_, _) => SelectMicrophone(null);
+        microphoneMenu.DropDownItems.Add(systemDefault);
+
+        try
+        {
+            var devices = MicrophoneCapture.ListDevices();
+            if (devices.Count == 0)
+            {
+                microphoneMenu.DropDownItems.Add(new Forms.ToolStripSeparator());
+                microphoneMenu.DropDownItems.Add(new Forms.ToolStripMenuItem("Активные микрофоны не найдены") { Enabled = false });
+                return;
+            }
+
+            microphoneMenu.DropDownItems.Add(new Forms.ToolStripSeparator());
+            foreach (var device in devices)
+            {
+                var deviceId = device.Id;
+                var item = new Forms.ToolStripMenuItem(device.Name)
+                {
+                    Checked = preferredMicrophoneId == deviceId
+                };
+                item.Click += (_, _) => SelectMicrophone(deviceId);
+                microphoneMenu.DropDownItems.Add(item);
+            }
+        }
+        catch (Exception)
+        {
+            microphoneMenu.DropDownItems.Add(new Forms.ToolStripSeparator());
+            microphoneMenu.DropDownItems.Add(new Forms.ToolStripMenuItem("Не удалось получить список микрофонов") { Enabled = false });
+        }
+    }
+
+    private void SelectMicrophone(string? deviceId)
+    {
+        if (closing || session.State != DictationState.Idle)
+            return;
+
+        preferredMicrophoneId = string.IsNullOrWhiteSpace(deviceId) ? null : deviceId;
+        SaveMicrophonePreference();
+        PopulateMicrophoneMenu();
+    }
+
+    private string? ReadMicrophonePreference()
+    {
+        try
+        {
+            if (File.Exists(microphoneSetting))
+            {
+                var value = File.ReadAllText(microphoneSetting).Trim();
+                return value.Length == 0 ? null : value;
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+
+        return null;
+    }
+
+    private void SaveMicrophonePreference()
+    {
+        try
+        {
+            if (preferredMicrophoneId is null)
+            {
+                if (File.Exists(microphoneSetting))
+                    File.Delete(microphoneSetting);
+            }
+            else
+            {
+                File.WriteAllText(microphoneSetting, preferredMicrophoneId);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Notify("Не удалось сохранить выбор микрофона для следующего запуска.");
         }
     }
 
@@ -254,7 +352,8 @@ internal sealed class TrayController : IDisposable
         tray.Text = $"VoicePill · {message}";
         baseModel.Checked = preferredModel == WhisperModels.Base;
         turboModel.Checked = preferredModel == WhisperModels.Turbo;
-        baseModel.Enabled = turboModel.Enabled = hotkeyRegistered && session.State == DictationState.Idle;
+        var idle = hotkeyRegistered && session.State == DictationState.Idle;
+        baseModel.Enabled = turboModel.Enabled = microphoneMenu.Enabled = idle;
     }
 
     private void Notify(string message)
