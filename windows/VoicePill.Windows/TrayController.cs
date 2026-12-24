@@ -26,6 +26,7 @@ internal sealed class TrayController : IDisposable
     private readonly CancellationTokenSource lifetime = new();
     private readonly DictationSession session = new();
     private readonly ModelStore models;
+    private readonly WhisperRecognizer recognizer = new();
     private readonly PillWindow pill = new();
     private readonly Forms.ContextMenuStrip menu = new();
     private readonly Forms.ToolStripMenuItem status = new() { Enabled = false };
@@ -139,7 +140,10 @@ internal sealed class TrayController : IDisposable
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
             timeout.CancelAfter(TimeSpan.FromMinutes(10));
-            modelPath = await models.EnsureAsync(model, percentage, timeout.Token);
+            var resolvedPath = await models.EnsureAsync(model, percentage, timeout.Token);
+            UpdateMenu("Прогрев модели");
+            await recognizer.WarmUpAsync(resolvedPath, timeout.Token);
+            modelPath = resolvedPath;
             preferredModel = model;
             if (remember)
                 SaveModelPreference();
@@ -196,7 +200,7 @@ internal sealed class TrayController : IDisposable
                 return;
             }
 
-            var text = await WhisperRecognizer.TranscribeAsync(path, samples, lifetime.Token);
+            var text = await recognizer.TranscribeAsync(path, samples, lifetime.Token);
             if (text.Length == 0)
             {
                 Notify("Речь не распознана.");
@@ -386,6 +390,7 @@ internal sealed class TrayController : IDisposable
             hotkeyWindow.Dispose();
         }
 
+        recognizer.Dispose();
         tray.Dispose();
         menu.Dispose();
         lifetime.Dispose();
