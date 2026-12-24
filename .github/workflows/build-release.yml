@@ -114,11 +114,31 @@ jobs:
           Copy-Item windows/ThirdPartyLicenses/* (Join-Path $publishDir 'ThirdPartyLicenses')
           Compress-Archive -Path "$publishDir/*" -DestinationPath VoicePill-Windows-x64.zip
 
-      - name: Upload Windows ZIP
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $iscc) {
+            $defaultIscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+            if (Test-Path -LiteralPath $defaultIscc) {
+              $iscc = $defaultIscc
+            } else {
+              choco install innosetup -y --no-progress
+              $iscc = $defaultIscc
+            }
+          }
+          $appVersion = ($env:RELEASE_TAG -replace '^v', '')
+          if ($appVersion -notmatch '^\d+\.\d+\.\d+') { $appVersion = '1.0.0' }
+          & $iscc "/DMyAppVersion=$appVersion" "/DSourceDir=$publishDir" "/DOutputDir=$PWD" 'windows\installer\VoicePill.iss'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path -LiteralPath 'VoicePill-Windows-x64-Setup.exe' -PathType Leaf)) {
+            throw 'Missing Windows installer: VoicePill-Windows-x64-Setup.exe'
+          }
+
+      - name: Upload Windows Release Assets
         uses: actions/upload-artifact@v4
         with:
           name: VoicePill-Windows-x64
-          path: VoicePill-Windows-x64.zip
+          path: |
+            VoicePill-Windows-x64.zip
+            VoicePill-Windows-x64-Setup.exe
           if-no-files-found: error
 
   release:
@@ -127,7 +147,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Download platform ZIPs
+      - name: Download platform assets
         uses: actions/download-artifact@v4
         with:
           pattern: VoicePill-*
@@ -141,8 +161,9 @@ jobs:
         run: |
           test -s VoicePill-macOS-arm64.zip
           test -s VoicePill-Windows-x64.zip
-          sha256sum -- VoicePill-macOS-arm64.zip VoicePill-Windows-x64.zip > SHA256SUMS
+          test -s VoicePill-Windows-x64-Setup.exe
+          sha256sum -- VoicePill-macOS-arm64.zip VoicePill-Windows-x64.zip VoicePill-Windows-x64-Setup.exe > SHA256SUMS
           sha256sum --check SHA256SUMS
           gh release create --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "VoicePill $RELEASE_TAG" --generate-notes \
-            "$RELEASE_TAG" VoicePill-macOS-arm64.zip VoicePill-Windows-x64.zip SHA256SUMS
+            "$RELEASE_TAG" VoicePill-macOS-arm64.zip VoicePill-Windows-x64.zip VoicePill-Windows-x64-Setup.exe SHA256SUMS

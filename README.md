@@ -26,17 +26,10 @@ VoicePill — приложение для голосовой диктовки. �
 
 ## Установка на Windows 11 (бета)
 
-Сборка рассчитана на Windows 11 x64 и включает .NET 8. Для Whisper установи [Microsoft Visual C++ Redistributable x64](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist?view=msvc-170). На Windows 11 ARM64 эта сборка запускается через эмуляцию x64.
+Сборка рассчитана на Windows 11 x64 и включает .NET 8. Для Whisper может понадобиться [Microsoft Visual C++ Redistributable x64](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist?view=msvc-170) (если не установлен ранее). На Windows 11 ARM64 сборка запускается через эмуляцию x64.
 
-1. Скачай `VoicePill-Windows-x64.zip` и `SHA256SUMS` из одного [релиза](https://github.com/vdepo/VoicePill-public/releases), в котором есть сборка для Windows. В PowerShell из папки загрузки сверь SHA-256.
-
-   ```powershell
-   $entry = Get-Content .\SHA256SUMS | Where-Object { $_ -match '^[0-9a-f]{64}  VoicePill-Windows-x64\.zip$' }
-   $hash = (Get-FileHash .\VoicePill-Windows-x64.zip -Algorithm SHA256).Hash
-   if (-not $entry -or $hash -ne ($entry -split '\s+')[0]) { throw 'SHA-256 не совпадает' }
-   ```
-
-2. Распакуй ZIP целиком и запусти `VoicePill.exe`. Бета не подписана. Если Microsoft Defender SmartScreen показывает предупреждение и SHA-256 совпала, выбери «Подробнее», затем «Выполнить в любом случае», если эта кнопка доступна.
+1. Скачай установщик `VoicePill-Windows-x64-Setup.exe` (или портативный `VoicePill-Windows-x64.zip`) из [GitHub Releases](https://github.com/vdepo/VoicePill-public/releases). При желании сверь SHA-256 по файлу `SHA256SUMS`.
+2. Запусти `VoicePill-Windows-x64-Setup.exe` (права администратора не требуются; для портативного ZIP — распакуй целиком и запусти `VoicePill.exe`). Бета не подписана: если Microsoft Defender SmartScreen показывает предупреждение, выбери «Подробнее», затем «Выполнить в любом случае».
 3. В параметрах Windows в разделе «Конфиденциальность и безопасность → Микрофон» разреши доступ классическим приложениям. Дождись статуса «Готово к диктовке» в системном трее. По умолчанию загружается Whisper Base (148 МБ). В меню «Модель» можно выбрать Large v3 Turbo (574 МБ). Модели хранятся в `%LOCALAPPDATA%\VoicePill\Models`.
 4. Поставь курсор в поле ввода и нажми **Ctrl+Shift+Space**. После фразы нажми то же сочетание. Дождись вставки, оставив окно назначения активным. Для проверки подойдёт Блокнот, запущенный с обычными правами.
 
