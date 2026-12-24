@@ -1,0 +1,21 @@
+# Swift / Xcode / Build artifacts
+.build/
+build/
+.swiftpm/
+DerivedData/
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+*.xcuserstate
+
+# macOS
+.DS_Store
+._*
+
+# Local models / caches (never commit)
+*.gguf
+*.mlmodelc/
+*.bin
+*.part
+
+# agent caches
+.cache/

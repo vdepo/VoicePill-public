@@ -1,0 +1,15 @@
+# тяжёлые/шумные артефакты — не читать агентом (на сборку не влияет)
+.build/
+build/
+.swiftpm/
+.cache/
+.git/worktrees/
+Package.resolved
+PROJECT_HISTORY.md
+Resources/*.png
+Resources/*.icns
+*.svg
+# неиспользуемый стек (Parakeet / live) — открывать только по прямому запросу
+Sources/VoicePill/ASR/ParakeetEngine.swift
+Sources/VoicePill/ASR/VocabularyBooster.swift
+Sources/VoicePill/ASR/LiveTranscriptStabilizer.swift
