@@ -73,8 +73,56 @@ jobs:
           path: VoicePill-macOS-arm64.zip
           if-no-files-found: error
 
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Validate release tag
+        shell: bash
+        run: |
+          [[ "$RELEASE_TAG" == v* ]]
+          git check-ref-format "refs/tags/$RELEASE_TAG"
+
+      - name: Checkout release source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ format('refs/tags/{0}', inputs.tag || github.ref_name) }}
+          persist-credentials: false
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build Windows solution
+        run: dotnet build windows/VoicePill.Windows.sln -c Release
+
+      - name: Run Windows tests
+        run: dotnet test windows/VoicePill.Windows.sln -c Release --no-build
+
+      - name: Package self-contained Windows ZIP
+        shell: pwsh
+        run: |
+          $publishDir = Join-Path $env:RUNNER_TEMP 'VoicePill-Windows-x64'
+          dotnet publish windows/VoicePill.Windows/VoicePill.Windows.csproj -c Release -r win-x64 --self-contained true -o $publishDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($file in @('VoicePill.exe', 'coreclr.dll', 'runtimes/win-x64/whisper.dll', 'runtimes/noavx/win-x64/whisper.dll')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $publishDir $file) -PathType Leaf)) {
+              throw "Missing Windows release file: $file"
+            }
+          }
+          Copy-Item LICENSE $publishDir
+          Copy-Item windows/ThirdPartyLicenses/* (Join-Path $publishDir 'ThirdPartyLicenses')
+          Compress-Archive -Path "$publishDir/*" -DestinationPath VoicePill-Windows-x64.zip
+
+      - name: Upload Windows ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoicePill-Windows-x64
+          path: VoicePill-Windows-x64.zip
+          if-no-files-found: error
+
   release:
-    needs: [build-macos]
+    needs: [build-macos, build-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -92,8 +140,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           test -s VoicePill-macOS-arm64.zip
-          sha256sum -- VoicePill-*.zip > SHA256SUMS
+          test -s VoicePill-Windows-x64.zip
+          sha256sum -- VoicePill-macOS-arm64.zip VoicePill-Windows-x64.zip > SHA256SUMS
           sha256sum --check SHA256SUMS
           gh release create --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "VoicePill $RELEASE_TAG" --generate-notes \
-            "$RELEASE_TAG" VoicePill-*.zip SHA256SUMS
+            "$RELEASE_TAG" VoicePill-macOS-arm64.zip VoicePill-Windows-x64.zip SHA256SUMS

@@ -19,3 +19,7 @@ DerivedData/
 
 # agent caches
 .cache/
+
+# .NET build artifacts
+windows/**/bin/
+windows/**/obj/
