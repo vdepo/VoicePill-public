@@ -39,6 +39,8 @@ SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
 RestartApplications=no
+AppMutex=Local\VoicePill.Windows
+SetupIconFile=..\VoicePill.Windows\VoicePill.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 LicenseFile=..\..\LICENSE
 

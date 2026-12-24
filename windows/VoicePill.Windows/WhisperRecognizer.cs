@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using VoicePill.Core;
 using Whisper.net;
+using Whisper.net.LibraryLoader;
 
 namespace VoicePill.Windows;
 
@@ -20,7 +23,9 @@ internal sealed class WhisperRecognizer : IDisposable
             await gate.WaitAsync(cancellationToken);
             try
             {
+                var sw = Stopwatch.StartNew();
                 EnsureFactory(modelPath);
+                AppLog.Info($"Model warmed up: {Path.GetFileName(modelPath)}, runtime={RuntimeOptions.LoadedLibrary?.ToString() ?? "unknown"}, elapsed={sw.ElapsedMilliseconds}ms");
             }
             finally
             {
@@ -35,6 +40,7 @@ internal sealed class WhisperRecognizer : IDisposable
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                var sw = Stopwatch.StartNew();
                 var activeFactory = EnsureFactory(modelPath);
                 using var processor = activeFactory.CreateBuilder()
                     .WithLanguage("ru")
@@ -46,7 +52,9 @@ internal sealed class WhisperRecognizer : IDisposable
                     segments.Add(segment.Text.Trim());
 
                 cancellationToken.ThrowIfCancellationRequested();
-                return TranscriptFormatter.Format(string.Join(' ', segments));
+                var result = TranscriptFormatter.Format(string.Join(' ', segments));
+                AppLog.Info($"Transcribed {samples.Length / 16000.0:F1}s audio in {sw.ElapsedMilliseconds}ms (runtime={RuntimeOptions.LoadedLibrary?.ToString() ?? "unknown"}, chars={result.Length})");
+                return result;
             }
             finally
             {

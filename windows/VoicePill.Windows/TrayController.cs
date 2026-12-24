@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -34,6 +35,7 @@ internal sealed class TrayController : IDisposable
     private readonly Forms.ToolStripMenuItem baseModel = new("Whisper Base");
     private readonly Forms.ToolStripMenuItem turboModel = new("Whisper Large v3 Turbo");
     private readonly Forms.ToolStripMenuItem microphoneMenu = new("Микрофон");
+    private readonly Icon? customIcon;
     private readonly Forms.NotifyIcon tray;
 
     private WhisperModel preferredModel;
@@ -60,6 +62,8 @@ internal sealed class TrayController : IDisposable
         turboModel.Click += (_, _) => SelectModel(WhisperModels.Turbo);
         microphoneMenu.DropDownOpening += (_, _) => PopulateMicrophoneMenu();
         PopulateMicrophoneMenu();
+        var openLog = new Forms.ToolStripMenuItem("Открыть лог");
+        openLog.Click += (_, _) => OpenLog();
         var exit = new Forms.ToolStripMenuItem("Выйти");
         exit.Click += (_, _) => Exit();
         menu.Items.AddRange([
@@ -69,13 +73,15 @@ internal sealed class TrayController : IDisposable
             new Forms.ToolStripSeparator(),
             microphoneMenu,
             modelMenu,
+            openLog,
             exit
         ]);
 
+        customIcon = LoadAppIcon();
         tray = new Forms.NotifyIcon
         {
             Text = $"VoicePill · {Shortcut}",
-            Icon = SystemIcons.Application,
+            Icon = customIcon ?? SystemIcons.Application,
             ContextMenuStrip = menu
         };
         UpdateMenu("Запуск");
@@ -141,18 +147,31 @@ internal sealed class TrayController : IDisposable
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
             timeout.CancelAfter(TimeSpan.FromMinutes(10));
             var resolvedPath = await models.EnsureAsync(model, percentage, timeout.Token);
-            UpdateMenu("Прогрев модели");
-            await recognizer.WarmUpAsync(resolvedPath, timeout.Token);
             modelPath = resolvedPath;
             preferredModel = model;
             if (remember)
                 SaveModelPreference();
+
+            UpdateMenu("Прогрев модели");
+            try
+            {
+                await recognizer.WarmUpAsync(resolvedPath, timeout.Token);
+            }
+            catch (OperationCanceledException) when (closing)
+            {
+            }
+            catch (Exception error)
+            {
+                AppLog.Error($"Model warmup failed for {model.FileName}", error);
+                Notify($"Прогрев модели не удался. {error.Message}");
+            }
         }
         catch (OperationCanceledException) when (closing)
         {
         }
         catch (Exception error)
         {
+            AppLog.Error($"Failed to load model {model.FileName}", error);
             Notify($"Модель недоступна. {error.Message}");
         }
         finally
@@ -214,6 +233,7 @@ internal sealed class TrayController : IDisposable
         }
         catch (Exception error)
         {
+            AppLog.Error("Dictation failed", error);
             Notify($"Диктовка прервана. {error.Message}");
         }
         finally
@@ -370,6 +390,35 @@ internal sealed class TrayController : IDisposable
         }
     }
 
+    private static Icon? LoadAppIcon()
+    {
+        try
+        {
+            var processPath = Environment.ProcessPath;
+            return string.IsNullOrEmpty(processPath) ? null : Icon.ExtractAssociatedIcon(processPath);
+        }
+        catch (Exception error)
+        {
+            AppLog.Error("Failed to load application icon", error);
+            return null;
+        }
+    }
+
+    private void OpenLog()
+    {
+        try
+        {
+            if (!File.Exists(AppLog.LogPath))
+                File.WriteAllText(AppLog.LogPath, string.Empty);
+            Process.Start(new ProcessStartInfo(AppLog.LogPath) { UseShellExecute = true });
+        }
+        catch (Exception error)
+        {
+            AppLog.Error("Failed to open log file", error);
+            Notify($"Не удалось открыть лог. {error.Message}");
+        }
+    }
+
     private async void Exit()
     {
         if (closing)
@@ -392,6 +441,7 @@ internal sealed class TrayController : IDisposable
 
         recognizer.Dispose();
         tray.Dispose();
+        customIcon?.Dispose();
         menu.Dispose();
         lifetime.Dispose();
         http.Dispose();
